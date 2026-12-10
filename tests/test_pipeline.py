@@ -73,3 +73,41 @@ class TestLanguageDetection:
     def test_detects_english(self):
         text = "This is an invoice for the delivery of the ordered goods."
         assert _detect_language(text) == "en"
+
+
+class TestPhoneFalsePositives:
+    """Regression: IBAN fragments and dates were reported as phone numbers."""
+
+    TEXT = (
+        "IBAN: DE89 3704 0044 0532 0130 00\n"
+        "Gesamtbetrag: 1.234,56 EUR\n"
+        "Tel: 0851 509 1234\n"
+        "Rechnungsdatum: 05.03.2024"
+    )
+
+    def test_iban_not_reported_as_phone(self):
+        phones = extract_structured_data(self.TEXT)["phones"]
+        assert not any("0044" in p or "0532" in p for p in phones)
+
+    def test_date_not_reported_as_phone(self):
+        phones = extract_structured_data(self.TEXT)["phones"]
+        assert "05.03.2024" not in phones
+
+    def test_real_phone_still_found(self):
+        phones = extract_structured_data(self.TEXT)["phones"]
+        assert "0851 509 1234" in phones
+
+    def test_international_phone_found(self):
+        phones = extract_structured_data("Telefon: +49 851 509 1234")["phones"]
+        assert any("851 509 1234" in p for p in phones)
+
+
+class TestIbanChecksum:
+
+    def test_valid_iban_passes(self):
+        from app.extraction import is_valid_iban
+        assert is_valid_iban("DE89 3704 0044 0532 0130 00")
+
+    def test_single_misread_digit_is_flagged(self):
+        result = extract_structured_data("IBAN: DE89 3704 0044 0532 0180 00")
+        assert result["needs_review"]
